@@ -1,0 +1,90 @@
+rules_version = '2';
+
+// 道の駅ピンバッジ帳 — Firestore セキュリティルール
+//
+// データの形
+//   groups/{gid}                     帳面（家族などのグループ）  { name, createdBy, createdAt }
+//   groups/{gid}/keys/{key}          あいことばの合言葉キー（SHA-256）。だれも読めない
+//   groups/{gid}/members/{uid}       メンバー                     { nick, key, joinedAt }
+//   groups/{gid}/stamps/{sid}        駅ごとの「済」               { date, by, at }
+//   groups/{gid}/history/{hid}       履歴（追記のみ・変更削除不可） { sid, name, before, after, kind, by, nick, at }
+//
+// 考え方
+//   - ログインは匿名認証。帳面のメンバーだけが帳面を読み書きできる
+//   - メンバーになるには、帳面IDと正しいあいことばが必要（keys/{SHA-256} が存在するか確認）
+//   - keys は読み取り・一覧とも不可なので、あいことばはサーバーから漏れない
+//   - 履歴は追記だけ。消されても「履歴から復元」できるように、履歴自体は誰も消せない
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function grp(gid) { return /databases/$(database)/documents/groups/$(gid); }
+    function isMember(gid) {
+      return signedIn() && exists(/databases/$(database)/documents/groups/$(gid)/members/$(request.auth.uid));
+    }
+    function isDateOrBlank(v) {
+      return v == null || (v is string && (v == "" || v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    match /groups/{gid} {
+      allow get: if isMember(gid);
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'createdBy', 'createdAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40;
+      allow update: if isMember(gid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40;
+      allow delete: if false;
+
+      // あいことばキー：帳面を作った人が、作るのと同じ一括書き込みの中でだけ作れる
+      match /keys/{key} {
+        allow get, list: if false;
+        allow create: if signedIn()
+          && !exists(grp(gid))
+          && getAfter(grp(gid)).data.createdBy == request.auth.uid
+          && key.size() == 64;
+        allow update, delete: if false;
+      }
+
+      match /members/{uid} {
+        allow read: if isMember(gid);
+        // 自分自身を、正しいあいことばキー付きでのみ登録できる
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['nick', 'key', 'joinedAt'])
+          && request.resource.data.nick is string && request.resource.data.nick.size() <= 20
+          && existsAfter(/databases/$(database)/documents/groups/$(gid)/keys/$(request.resource.data.key));
+        // 呼び名の変更は本人だけ
+        allow update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nick'])
+          && request.resource.data.nick is string && request.resource.data.nick.size() <= 20;
+        // 抜けるのは本人だけ
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      match /stamps/{sid} {
+        allow read: if isMember(gid);
+        allow create, update: if isMember(gid)
+          && request.resource.data.keys().hasOnly(['date', 'by', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && isDateOrBlank(request.resource.data.date)
+          && request.resource.data.date != null
+          && sid.matches('^[0-9]{1,4}$');
+        allow delete: if isMember(gid);
+      }
+
+      match /history/{hid} {
+        allow read: if isMember(gid);
+        allow create: if isMember(gid)
+          && request.resource.data.keys().hasOnly(['sid', 'name', 'before', 'after', 'kind', 'by', 'nick', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && isDateOrBlank(request.resource.data.before)
+          && isDateOrBlank(request.resource.data.after)
+          && request.resource.data.kind in ['stamp', 'edit', 'unstamp', 'restore'];
+        allow update, delete: if false;
+      }
+    }
+  }
+}

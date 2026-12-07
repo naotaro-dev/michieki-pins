@@ -269,7 +269,7 @@ $("suF").addEventListener("submit", async e => {
       gid = code;
     }
     try { localStorage.setItem(GKEY, gid); } catch (e) {}
-    history.replaceState(null, "", location.pathname);
+    keepUrl();
     ovClose("setup"); start(); if (suMode === "new") setTimeout(() => $("menuB").click(), 600);
   } catch (err) { console.error(err); $("suErr").textContent = "うまくいきませんでした（" + (err.code || err.message || "通信エラー") + "）"; }
   $("suGo").disabled = false;
@@ -289,7 +289,12 @@ function showSync(meta) {
 addEventListener("online", () => lastMeta && showSync(lastMeta));
 addEventListener("offline", () => lastMeta && showSync(lastMeta));
 
+// アドレスに帳面ID（?g=…）を残しておく。ホーム画面に追加したときや、ブラウザの保存データが消えたときも
+// 「招待で参加」に帳面IDが入った状態で開けるので、あいことばだけで戻れる
+function keepUrl() { try { history.replaceState(null, "", location.pathname + "?g=" + gid); } catch (e) {} }
+
 function start() {
+  keepUrl();
   if (closeG) closeG();
   $("sync").textContent = "読み込み中…";
   closeG = store.open(gid, {
@@ -311,7 +316,7 @@ requestAnimationFrame(() => { fit(); renderAll(); });
   const qg = new URLSearchParams(location.search).get("g");
   let saved = null; try { saved = localStorage.getItem(GKEY); } catch (e) {}
   if (qg && qg !== saved) {
-    if (await store.isMember(qg)) { gid = qg; try { localStorage.setItem(GKEY, gid); } catch (e) {} history.replaceState(null, "", location.pathname); start(); return; }
+    if (await store.isMember(qg)) { gid = qg; try { localStorage.setItem(GKEY, gid); } catch (e) {} keepUrl(); start(); return; }
     setSu("join"); $("iCode").value = qg; $("suT").textContent = "帳面に招待されました"; ovOpen("setup"); return;
   }
   if (saved && await store.isMember(saved)) { gid = saved; start(); return; }

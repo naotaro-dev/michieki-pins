@@ -42,7 +42,7 @@ const smooth = pts => { const n = pts.length; let d = `M${pts[0][0].toFixed(1)} 
 const land = smooth(coast.map(([lo, la]) => P(la, lo)));
 const isl = [[45.18, 141.24, 9], [45.38, 141.03, 5], [42.15, 139.45, 7]].map(([la, lo, r]) => { const [x, y] = P(la, lo); return `<circle cx="${x}" cy="${y}" r="${r}" fill="var(--land)" stroke="var(--edge)" stroke-width="3"/>`; }).join("");
 const lake = (la, lo, rx, ry) => { const [x, y] = P(la, lo); return `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="var(--sea)" stroke="var(--edge)" stroke-width="2.5"/>`; };
-$("landG").innerHTML = `<path d="${land}" fill="var(--land)" stroke="var(--edge)" stroke-width="5" stroke-linejoin="round"/>` + isl + lake(43.62, 144.36, 9, 6) + lake(42.77, 141.33, 7, 5) + lake(42.6, 140.85, 6, 5);
+$("landG").innerHTML = `<path d="${land}" fill="#2d5a35" opacity=".3" transform="translate(0 5)"/><path d="${land}" fill="var(--land)" stroke="var(--edge)" stroke-width="5" stroke-linejoin="round"/>` + isl + lake(43.62, 144.36, 9, 6) + lake(42.77, 141.33, 7, 5) + lake(42.6, 140.85, 6, 5);
 const seaT = (la, lo, t) => { const [x, y] = P(la, lo); return `<text class="sea-t" x="${x}" y="${y}" font-size="17">${t}</text>`; };
 $("seaT").innerHTML = seaT(44.75, 144.3, "オホーツク海") + seaT(43.9, 139.45, "日本海") + seaT(41.85, 143.6, "太平洋");
 
@@ -50,11 +50,30 @@ $("seaT").innerHTML = seaT(44.75, 144.3, "オホーツク海") + seaT(43.9, 139.
 const svg = $("svg"), mapv = $("mapv");
 const W0 = (146.05 - LON0) * KX, H0 = (LAT0 - 41.3) * KY;
 let vb = { x: 0, y: 0, w: W0, h: H0 }, sel = -1;
+let vc = null, pinsDirty = true;          // いま実際に描いてある viewBox（動かしている最中は CSS の transform だけで見せる）
+let cw = 0;             // 前回描いたときの幅（ズームが変わったときだけピンの大きさを直す）
+let raf = 0, idleT = 0;
 const scale = () => svg.clientWidth / vb.w;
+// 動かしている間：SVGは描き直さず、GPUで動く transform だけ更新
+function live() {
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    raf = 0;
+    if (!vc) { apply(); return; }
+    const W = svg.clientWidth, a = vc.w / vb.w;
+    svg.style.transform = `translate(${(vc.x - vb.x) * W / vb.w}px,${(vc.y - vb.y) * W / vb.w}px) scale(${a})`;
+  });
+  mapv.classList.add("moving");
+  clearTimeout(idleT); idleT = setTimeout(settle, 140);
+}
+// 止まったら1回だけ描き直す
+function settle() { if (ptr.size) { idleT = setTimeout(settle, 140); return; } mapv.classList.remove("moving"); apply(); }
 function apply() {
+  svg.style.transform = ""; vc = { ...vb };
   svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); const k = scale();
+  const zoomChanged = Math.abs(cw - vb.w) > 0.01; cw = vb.w;
   const r = Math.max(4.5, Math.min(10, 4 + k * 2.2)) / k;
-  for (const c of $("pins").children) { const s = +c.dataset.i === sel; c.setAttribute("r", (s ? r * 1.6 : r).toFixed(2)); c.setAttribute("stroke-width", (2.4 / k).toFixed(2)); }
+  if (zoomChanged || pinsDirty) { pinsDirty = false; for (const c of $("pins").children) { const s = +c.dataset.i === sel; c.setAttribute("r", (s ? r * 1.6 : r).toFixed(2)); c.setAttribute("stroke-width", (2.4 / k).toFixed(2)); } }
   const show = k > 1.6; $("lbls").style.display = show ? "" : "none";
   if (show) {
     const placed = [], ts = [...$("lbls").children];
@@ -75,33 +94,33 @@ function fit() {
 function zoomAt(f, px, py) {
   const W = svg.clientWidth, H = svg.clientHeight; const mx = vb.x + px / W * vb.w, my = vb.y + py / H * vb.h;
   const nw = Math.min(W0 * 1.6, Math.max(28, vb.w / f)); const ff = vb.w / nw;
-  vb.x = mx - (mx - vb.x) / ff; vb.y = my - (my - vb.y) / ff; vb.w = nw; vb.h = nw * H / W; apply();
+  vb.x = mx - (mx - vb.x) / ff; vb.y = my - (my - vb.y) / ff; vb.w = nw; vb.h = nw * H / W; live();
 }
 function flyTo(i) { const s = st[i], W = svg.clientWidth, H = svg.clientHeight; const nw = Math.min(vb.w, 110); vb.w = nw; vb.h = nw * H / W; vb.x = s.x - nw / 2; vb.y = s.y - vb.h * 0.38; apply(); }
 function renderPins() {
   $("pins").innerHTML = st.map(s => `<circle class="pin" data-i="${s.i}" cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" fill="${has(s) ? "var(--red)" : "var(--todo)"}" stroke="var(--edge)"/>`).join("");
   $("lbls").innerHTML = st.map(s => `<text class="lbl" x="${s.x.toFixed(1)}" y="${s.y.toFixed(1)}" text-anchor="middle">${esc(s.name)}</text>`).join("");
   if (sel >= 0) { const c = $("pins").querySelector(`[data-i="${sel}"]`); if (c) $("pins").appendChild(c); }
-  apply();
+  pinsDirty = true; apply();
 }
 const ptr = new Map(); let moved = 0, pinch = null;
 mapv.addEventListener("pointerdown", e => { if (e.target.closest("button")) return; mapv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
 mapv.addEventListener("pointermove", e => {
   if (!ptr.has(e.pointerId)) return; const p = ptr.get(e.pointerId); const dx = e.clientX - p[0], dy = e.clientY - p[1]; ptr.set(e.pointerId, [e.clientX, e.clientY]);
   moved += Math.abs(dx) + Math.abs(dy); const k = scale();
-  if (ptr.size === 1) { vb.x -= dx / k; vb.y -= dy / k; apply(); }
-  else if (ptr.size === 2 && pinch) { const [a, b] = [...ptr.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); const r = svg.getBoundingClientRect(); zoomAt(d / pinch, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); pinch = d; }
+  if (ptr.size === 1) { vb.x -= dx / k; vb.y -= dy / k; live(); }
+  else if (ptr.size === 2 && pinch) { const [a, b] = [...ptr.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); const r = mapv.getBoundingClientRect(); zoomAt(d / pinch, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); pinch = d; }
 });
 const up = e => {
   if (!ptr.has(e.pointerId)) return; ptr.delete(e.pointerId); if (ptr.size < 2) pinch = null;
   if (ptr.size === 0 && moved < 8 && e.type === "pointerup") {
-    const r = svg.getBoundingClientRect(), k = scale(); const px = e.clientX - r.left, py = e.clientY - r.top;
+    const r = mapv.getBoundingClientRect(), k = scale(); const px = e.clientX - r.left, py = e.clientY - r.top;
     let best = -1, bd = 1e9; for (const s of st) { const d = Math.hypot((s.x - vb.x) * k - px, (s.y - vb.y) * k - py); if (d < bd) { bd = d; best = s.i; } }
     if (bd < 26) open(best); else close();
   }
 };
 mapv.addEventListener("pointerup", up); mapv.addEventListener("pointercancel", up);
-mapv.addEventListener("wheel", e => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+mapv.addEventListener("wheel", e => { e.preventDefault(); const r = mapv.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
 $("zin").onclick = () => zoomAt(1.6, svg.clientWidth / 2, svg.clientHeight / 2);
 $("zout").onclick = () => zoomAt(1 / 1.6, svg.clientWidth / 2, svg.clientHeight / 2);
 $("zfit").onclick = fit;

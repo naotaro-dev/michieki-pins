@@ -53,14 +53,15 @@ let vb = { x: 0, y: 0, w: W0, h: H0 }, sel = -1;
 let vc = null, pinsDirty = true;          // いま実際に描いてある viewBox（動かしている最中は CSS の transform だけで見せる）
 let cw = 0;             // 前回描いたときの幅（ズームが変わったときだけピンの大きさを直す）
 let raf = 0, idleT = 0;
-const scale = () => svg.clientWidth / vb.w;
+const OV = 0.5;          // 先に描いておく余白（画面の何倍ぶん外側まで描くか）
+const scale = () => mapv.clientWidth / vb.w;
 // 動かしている間：SVGは描き直さず、GPUで動く transform だけ更新
 function live() {
   if (raf) return;
   raf = requestAnimationFrame(() => {
     raf = 0;
     if (!vc) { apply(); return; }
-    const W = svg.clientWidth, a = vc.w / vb.w;
+    const W = mapv.clientWidth, a = vc.w / vb.w;
     svg.style.transform = `translate(${(vc.x - vb.x) * W / vb.w}px,${(vc.y - vb.y) * W / vb.w}px) scale(${a})`;
   });
   mapv.classList.add("moving");
@@ -70,7 +71,8 @@ function live() {
 function settle() { if (ptr.size) { idleT = setTimeout(settle, 140); return; } mapv.classList.remove("moving"); apply(); }
 function apply() {
   svg.style.transform = ""; vc = { ...vb };
-  svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); const k = scale();
+  // 画面より上下左右に半画面ずつ大きく描いておく（ピンチ・ドラッグ中に端が見切れないように）
+  svg.setAttribute("viewBox", `${vb.x - vb.w * OV} ${vb.y - vb.h * OV} ${vb.w * (1 + 2 * OV)} ${vb.h * (1 + 2 * OV)}`); const k = scale();
   const zoomChanged = Math.abs(cw - vb.w) > 0.01; cw = vb.w;
   const r = Math.max(4.5, Math.min(10, 4 + k * 2.2)) / k;
   if (zoomChanged || pinsDirty) { pinsDirty = false; for (const c of $("pins").children) { const s = +c.dataset.i === sel; c.setAttribute("r", (s ? r * 1.6 : r).toFixed(2)); c.setAttribute("stroke-width", (2.4 / k).toFixed(2)); } }
@@ -87,16 +89,16 @@ function apply() {
   }
 }
 function fit() {
-  const W = svg.clientWidth || 360, H = svg.clientHeight || 500, a = H / W;
+  const W = mapv.clientWidth || 360, H = mapv.clientHeight || 500, a = H / W;
   if (H0 / W0 > a) { vb.h = H0 + 20; vb.w = vb.h / a; } else { vb.w = W0 + 10; vb.h = vb.w * a; }
   vb.x = W0 / 2 - vb.w / 2; vb.y = H0 / 2 - vb.h / 2; apply();
 }
 function zoomAt(f, px, py) {
-  const W = svg.clientWidth, H = svg.clientHeight; const mx = vb.x + px / W * vb.w, my = vb.y + py / H * vb.h;
+  const W = mapv.clientWidth, H = mapv.clientHeight; const mx = vb.x + px / W * vb.w, my = vb.y + py / H * vb.h;
   const nw = Math.min(W0 * 1.6, Math.max(28, vb.w / f)); const ff = vb.w / nw;
   vb.x = mx - (mx - vb.x) / ff; vb.y = my - (my - vb.y) / ff; vb.w = nw; vb.h = nw * H / W; live();
 }
-function flyTo(i) { const s = st[i], W = svg.clientWidth, H = svg.clientHeight; const nw = Math.min(vb.w, 110); vb.w = nw; vb.h = nw * H / W; vb.x = s.x - nw / 2; vb.y = s.y - vb.h * 0.38; apply(); }
+function flyTo(i) { const s = st[i], W = mapv.clientWidth, H = mapv.clientHeight; const nw = Math.min(vb.w, 110); vb.w = nw; vb.h = nw * H / W; vb.x = s.x - nw / 2; vb.y = s.y - vb.h * 0.38; apply(); }
 function renderPins() {
   $("pins").innerHTML = st.map(s => `<circle class="pin" data-i="${s.i}" cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" fill="${has(s) ? "var(--red)" : "var(--todo)"}" stroke="var(--edge)"/>`).join("");
   $("lbls").innerHTML = st.map(s => `<text class="lbl" x="${s.x.toFixed(1)}" y="${s.y.toFixed(1)}" text-anchor="middle">${esc(s.name)}</text>`).join("");
@@ -121,10 +123,10 @@ const up = e => {
 };
 mapv.addEventListener("pointerup", up); mapv.addEventListener("pointercancel", up);
 mapv.addEventListener("wheel", e => { e.preventDefault(); const r = mapv.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
-$("zin").onclick = () => zoomAt(1.6, svg.clientWidth / 2, svg.clientHeight / 2);
-$("zout").onclick = () => zoomAt(1 / 1.6, svg.clientWidth / 2, svg.clientHeight / 2);
+$("zin").onclick = () => zoomAt(1.6, mapv.clientWidth / 2, mapv.clientHeight / 2);
+$("zout").onclick = () => zoomAt(1 / 1.6, mapv.clientWidth / 2, mapv.clientHeight / 2);
 $("zfit").onclick = fit;
-const ro = new ResizeObserver(() => { const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return; const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2; vb.h = vb.w * H / W; vb.x = cx - vb.w / 2; vb.y = cy - vb.h / 2; apply(); }); ro.observe(svg);
+const ro = new ResizeObserver(() => { const W = mapv.clientWidth, H = mapv.clientHeight; if (!W || !H) return; const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2; vb.h = vb.w * H / W; vb.x = cx - vb.w / 2; vb.y = cy - vb.h / 2; apply(); }); ro.observe(mapv);
 
 /* ---------- 駅シート ---------- */
 const sheet = $("sheet");

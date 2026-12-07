@@ -54,7 +54,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-of
 <style>
 .views{position:relative;overflow:hidden}
 .mapv{position:absolute;inset:0;touch-action:none;overflow:hidden;background:var(--sea) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='34'%3E%3Cpath d='M6 20q6-6 12 0t12 0' fill='none' stroke='white' stroke-opacity='.35' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M36 6q5-5 10 0' fill='none' stroke='white' stroke-opacity='.35' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")}
-.mapv svg{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none;transform-origin:0 0}
+.mapv svg{position:absolute;left:-50%;top:-50%;width:200%;height:200%;display:block;user-select:none;-webkit-user-select:none;transform-origin:25% 25%}
 .mapv.moving #lbls{display:none}
 .zoom{position:absolute;right:12px;bottom:14px;display:grid;gap:8px;z-index:2}
 .zoom button{width:46px;height:46px;border-radius:50%;background:var(--card);border:3px solid var(--edge);font-size:22px;font-weight:800;box-shadow:0 3px 0 var(--edge)}

@@ -275,16 +275,27 @@ $("suF").addEventListener("submit", async e => {
   $("suGo").disabled = false;
 });
 
+let syncT = 0, lastMeta = null;
+function showSync(meta) {
+  lastMeta = meta; clearTimeout(syncT);
+  if (store.mode === "local") { $("sync").textContent = "お試しモード：この端末だけに保存しています"; return; }
+  const nm = `「${gName || "帳面"}」`;
+  if (!meta.fromCache) { $("sync").textContent = nm + (meta.pending ? "・保存中…" : "・家族と同期中"); return; }
+  // 端末内の記録を表示中。すぐにサーバーと照合されるので、しばらくは「同期中」と出す
+  if (!navigator.onLine) { $("sync").textContent = nm + "・オフライン（電波が戻ったら同期します）"; return; }
+  $("sync").textContent = nm + "・同期中…";
+  syncT = setTimeout(() => { if (lastMeta && lastMeta.fromCache) $("sync").textContent = nm + "・オフライン（電波が戻ったら同期します）"; }, 10000);
+}
+addEventListener("online", () => lastMeta && showSync(lastMeta));
+addEventListener("offline", () => lastMeta && showSync(lastMeta));
+
 function start() {
   if (closeG) closeG();
   $("sync").textContent = "読み込み中…";
   closeG = store.open(gid, {
     onGroup: g => { gName = g ? g.name : ""; },
-    onStamps: (m, meta) => {
-      V = m; renderAll();
-      $("sync").textContent = store.mode === "local" ? "お試しモード：この端末だけに保存しています" :
-        `「${gName || "帳面"}」${meta.fromCache ? "・オフライン（電波が戻ったら同期します）" : "・家族と同期中"}`;
-    },
+    onStamps: (m, meta) => { V = m; renderAll(); showSync(meta); },
+    onSync: meta => showSync(meta),
     onHistory: l => { H = l; if ($("hist").classList.contains("on")) renderHist(); },
     onMembers: m => { M = m; },
     onError: e => { console.error(e); $("sync").textContent = "読み込めませんでした（" + (e.code || "エラー") + "）"; },

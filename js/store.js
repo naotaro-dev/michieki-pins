@@ -101,10 +101,15 @@ async function firebaseStore(config) {
     const offs = [];
     const err = e => h.onError && h.onError(e);
     offs.push(F.onSnapshot(g(gid), s => h.onGroup && h.onGroup(s.exists() ? s.data() : null), err));
-    offs.push(F.onSnapshot(F.collection(db, "groups", gid, "stamps"), s => {
+    // includeMetadataChanges：中身が同じでも「サーバーと照合できた（fromCache: false）」を受け取るため
+    let first = true;
+    offs.push(F.onSnapshot(F.collection(db, "groups", gid, "stamps"), { includeMetadataChanges: true }, s => {
+      const meta = { fromCache: s.metadata.fromCache, pending: s.metadata.hasPendingWrites };
+      if (!first && !s.docChanges().length) { h.onSync && h.onSync(meta); return; }  // 状態表示だけ更新
+      first = false;
       const m = {};
       s.forEach(d => { m[d.id] = d.data().date ?? ""; });
-      h.onStamps(m, { fromCache: s.metadata.fromCache, pending: s.metadata.hasPendingWrites });
+      h.onStamps(m, meta);
     }, err));
     offs.push(F.onSnapshot(F.query(F.collection(db, "groups", gid, "history"), F.orderBy("at", "desc"), F.limit(300)), s => {
       const list = s.docs.map(d => {

@@ -202,7 +202,8 @@ for (const ov of document.querySelectorAll(".ov")) ov.addEventListener("click", 
 function inviteUrl() { const u = new URL(location.href); u.search = "?g=" + gid; u.hash = ""; return u.toString(); }
 $("menuB").onclick = () => {
   const me = M[store.uid] || "";
-  $("mInfo").textContent = `「${gName || "帳面"}」・メンバー ${Object.keys(M).length}人（${Object.values(M).join("、")}）` + (store.mode === "local" ? "・お試しモード（この端末だけに保存）" : "");
+  const names = [...new Set(Object.values(M))];  // Safariとホーム画面のアプリなど、同じ人が2台分いても1人として数える
+  $("mInfo").textContent = `「${gName || "帳面"}」・メンバー ${names.length}人（${names.join("、")}）` + (store.mode === "local" ? "・お試しモード（この端末だけに保存）" : "");
   $("invU").value = inviteUrl(); $("mNickS").textContent = "いまの呼び名：" + (me || "未設定"); $("mCf").innerHTML = "";
   ovOpen("menu");
 };

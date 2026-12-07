@@ -199,7 +199,8 @@ const ovOpen = id => $(id).classList.add("on");
 const ovClose = id => $(id).classList.remove("on");
 for (const ov of document.querySelectorAll(".ov")) ov.addEventListener("click", e => { if ((e.target === ov && ov.id !== "setup") || e.target.closest("[data-close]")) ovClose(ov.id); });
 
-function inviteUrl() { const u = new URL(location.href); u.search = "?g=" + gid; u.hash = ""; return u.toString(); }
+// openExternalBrowser=1：LINEでタップしたときに、LINEの中のブラウザではなくSafari/Chromeで開かせる（LINE公式の仕様）
+function inviteUrl() { const u = new URL(location.href); u.search = "?g=" + gid + "&openExternalBrowser=1"; u.hash = ""; return u.toString(); }
 $("menuB").onclick = () => {
   const me = M[store.uid] || "";
   const names = [...new Set(Object.values(M))];  // Safariとホーム画面のアプリなど、同じ人が2台分いても1人として数える
@@ -314,6 +315,9 @@ requestAnimationFrame(() => { fit(); renderAll(); });
   try { store = await createStore(firebaseConfig); }
   catch (e) { $("sync").textContent = "サーバーにつながりません。電波を確認して再読み込みしてください"; return; }
   $("suMode").textContent = store.mode === "local" ? "※いまはお試しモードです（この端末だけに保存されます）" : "";
+  if (/\bLine\//i.test(navigator.userAgent)) {
+    $("suLead").innerHTML = "<b>LINEの中で開いています。</b>画面のメニュー（︙ や 共有ボタン）から「Safariで開く」（Androidは「ブラウザで開く」）を選んでから参加してください。LINEの中で参加すると、次からSafariやホーム画面で開いたときに、もう一度参加が必要になります。";
+  }
   const qg = new URLSearchParams(location.search).get("g");
   let saved = null; try { saved = localStorage.getItem(GKEY); } catch (e) {}
   if (qg && qg !== saved) {
